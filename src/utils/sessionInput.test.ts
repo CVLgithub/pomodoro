@@ -58,6 +58,7 @@ describe('validateSessionEdit', () => {
       startTime: '09:00',
       endTime: '10:00',
       focusMinutes: '50',
+      pauseMinutes: '10',
     });
   });
 
@@ -75,7 +76,14 @@ describe('validateSessionEdit', () => {
     expect(
       validateSessionEdit(
         session,
-        { ...edit, date: '2026-11-11', startTime: '14:00', endTime: '15:30', focusMinutes: '80' },
+        {
+          ...edit,
+          date: '2026-11-11',
+          startTime: '14:00',
+          endTime: '15:30',
+          focusMinutes: '80',
+          pauseMinutes: '10',
+        },
         now,
       ),
     ).toEqual({
@@ -88,11 +96,29 @@ describe('validateSessionEdit', () => {
   });
 
   it('ändert nur die Lernzeit und lässt den Zeitraum unberührt', () => {
-    expect(validateSessionEdit(session, { ...edit, focusMinutes: '40' }, now)).toMatchObject({
+    expect(
+      validateSessionEdit(session, { ...edit, focusMinutes: '40', pauseMinutes: '20' }, now),
+    ).toMatchObject({
       startTime: session.startTime,
       endTime: session.endTime,
       durationMinutes: 40,
     });
+  });
+
+  it('akzeptiert eine Session ohne Pause', () => {
+    expect(
+      validateSessionEdit(session, { ...edit, focusMinutes: '60', pauseMinutes: '0' }, now),
+    ).toMatchObject({ durationMinutes: 60 });
+  });
+
+  it('meldet Pausen, die nicht zum Zeitraum passen', () => {
+    expect(validateSessionEdit(session, { ...edit, pauseMinutes: '' }, now)).toHaveProperty('error');
+    expect(
+      validateSessionEdit(session, { ...edit, focusMinutes: '1', pauseMinutes: '60' }, now),
+    ).toHaveProperty('error');
+    expect(
+      validateSessionEdit(session, { ...edit, focusMinutes: '40', pauseMinutes: '10' }, now),
+    ).toHaveProperty('error');
   });
 
   it('legt ein Ende vor dem Start auf den Folgetag', () => {

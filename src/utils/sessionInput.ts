@@ -80,6 +80,8 @@ export interface SessionEditDraft {
   startTime: string;
   endTime: string;
   focusMinutes: string;
+  /** Gesamte Pause; Lernzeit und Pause ergeben zusammen den Zeitraum. */
+  pauseMinutes: string;
 }
 
 export interface SessionRange {
@@ -89,19 +91,24 @@ export interface SessionRange {
   isChanged: boolean;
 }
 
-export const toSessionEditDraft = (session: SessionTimes): SessionEditDraft => ({
-  title: session.title,
-  date: session.date,
-  startTime: formatTimeLabel(session.startTime),
-  endTime: formatTimeLabel(session.endTime),
-  focusMinutes: String(session.durationMinutes),
-});
-
 export const getRangeMinutes = (range: Pick<SessionRange, 'start' | 'end'>): number =>
   Math.round((range.end.getTime() - range.start.getTime()) / 60000);
 
-/** Ganze Minuten aus dem Lernzeit-Feld, sonst `null`. */
-export const parseFocusMinutes = (value: string): number | null => {
+export const toSessionEditDraft = (session: SessionTimes): SessionEditDraft => {
+  const recorded = { start: new Date(session.startTime), end: new Date(session.endTime) };
+
+  return {
+    title: session.title,
+    date: session.date,
+    startTime: formatTimeLabel(session.startTime),
+    endTime: formatTimeLabel(session.endTime),
+    focusMinutes: String(session.durationMinutes),
+    pauseMinutes: String(Math.max(0, getRangeMinutes(recorded) - session.durationMinutes)),
+  };
+};
+
+/** Ganze Minuten aus einem Minutenfeld, sonst `null`. */
+export const parseMinutes = (value: string): number | null => {
   const trimmed = value.trim();
   return /^\d{1,4}$/.test(trimmed) ? Number(trimmed) : null;
 };
@@ -148,7 +155,7 @@ export interface SessionEditResult {
 
 /**
  * Prüft die Eingaben des Bearbeiten-Sheets. Ändert der Entwurf weder Zeitraum
- * noch Lernzeit, bleiben die gespeicherten Werte unverändert erhalten.
+ * noch Lernzeit oder Pause, bleiben die gespeicherten Werte unverändert erhalten.
  */
 export const validateSessionEdit = (
   session: SessionTimes,
@@ -167,9 +174,14 @@ export const validateSessionEdit = (
     return { error: 'Bitte nutze JJJJ-MM-TT für das Datum und HH:MM für die Uhrzeiten.' };
   }
 
-  const durationMinutes = parseFocusMinutes(draft.focusMinutes);
+  const durationMinutes = parseMinutes(draft.focusMinutes);
+  const pauseMinutes = parseMinutes(draft.pauseMinutes);
 
-  if (!range.isChanged && durationMinutes === session.durationMinutes) {
+  if (
+    !range.isChanged &&
+    durationMinutes === session.durationMinutes &&
+    draft.pauseMinutes === toSessionEditDraft(session).pauseMinutes
+  ) {
     return {
       title,
       date: session.date,
@@ -191,12 +203,23 @@ export const validateSessionEdit = (
     return { error: 'Bitte gib die Lernzeit in ganzen Minuten an (mindestens 1).' };
   }
 
+  if (pauseMinutes === null) {
+    return { error: 'Bitte gib die Pause in ganzen Minuten an (0 für keine Pause).' };
+  }
+
   const rangeMinutes = getRangeMinutes(range);
+  const rangeLabel = formatMinutesLong(rangeMinutes);
+
+  if (pauseMinutes >= rangeMinutes) {
+    return { error: `Die Pause muss kürzer sein als der Zeitraum (${rangeLabel}).` };
+  }
 
   if (durationMinutes > rangeMinutes) {
-    return {
-      error: `Die Lernzeit kann höchstens so lang sein wie der Zeitraum (${formatMinutesLong(rangeMinutes)}).`,
-    };
+    return { error: `Die Lernzeit kann höchstens so lang sein wie der Zeitraum (${rangeLabel}).` };
+  }
+
+  if (durationMinutes + pauseMinutes !== rangeMinutes) {
+    return { error: `Lernzeit und Pause müssen zusammen den Zeitraum ergeben (${rangeLabel}).` };
   }
 
   return {

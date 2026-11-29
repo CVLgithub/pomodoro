@@ -174,7 +174,7 @@ src/
 - `today.tsx` (Stoppuhr): Zeit gross in der Mitte, Zuordnung und Bedienung in einer Glasflaeche, heutige Fokuszeit im Kopf.
 - `timer.tsx`: gleicher Aufbau; Modus und Dauer in einem gemeinsamen Blatt, `+5` verlaengert eine laufende oder pausierte Session. Vorzeitiges Beenden einer Fokus-Session fragt nach Speichern oder Verwerfen; in Pausen wird daraus „Pause ueberspringen“.
 - `tasks.tsx`: Liste nach Faelligkeit (Ueberfaellig, Heute, Demnaechst, Wiederkehrend, Ohne Datum, Erledigt) mit Tag-Filter und Schnelleingabe. Der Kalender ist eine zweite Ansicht im selben Tab.
-- `stats.tsx`: Zeitraum (Tag, Woche, Monat, Gesamt), Summe mit Vergleich zum Vorzeitraum und Serie, antippbares Balkendiagramm, Verteilung nach Tags, Sessions zum Bearbeiten (Name, Tag, Datum, Start, Ende und Lernzeit); `+` traegt eine vergangene Session nach.
+- `stats.tsx`: Zeitraum (Tag, Woche, Monat, Gesamt), Summe mit Vergleich zum Vorzeitraum und Serie, antippbares Balkendiagramm, Verteilung nach Tags, Sessions zum Bearbeiten (Name, Tag, Datum, Start, Ende, Lernzeit und gesamte Pause); `+` traegt eine vergangene Session nach.
 - `settings.tsx`: Darstellung, Startseite, Pausenwechsel, Synchronisieren und Verweise auf die Unterseiten.
 - `prefs/notifications.tsx`, `prefs/tags.tsx`, `prefs/deleted-sessions.tsx`, `prefs/sync-queue.tsx`, `prefs/connection.tsx`: Unterseiten der Einstellungen.
 - `task/[id].tsx`: Aufgabe bearbeiten; Tag als Chips, Datum mit Schnellauswahl, woechentliche Wiederholung, "Im Timer verwenden".
