@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Alert, Text, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 
@@ -11,27 +11,31 @@ import { useSheetClose } from '../../../src/hooks/useSheet';
 import { useSessionsStore } from '../../../src/store/sessionsStore';
 import { useTagsStore } from '../../../src/store/tagsStore';
 import { themedStyles } from '../../../src/theme/runtime';
+import { Session } from '../../../src/types/session';
 import { confirmAction } from '../../../src/utils/confirm';
-import { formatShortDateLabel, formatTimeLabel } from '../../../src/utils/date';
+import { formatDateKey } from '../../../src/utils/date';
+import { formatMinutesLong } from '../../../src/utils/duration';
 import { haptics } from '../../../src/utils/haptics';
-import { formatHoursClock } from '../../../src/utils/stats';
+import {
+  SessionEditDraft,
+  getRangeMinutes,
+  parseFocusMinutes,
+  resolveDraftRange,
+  toSessionEditDraft,
+  validateSessionEdit,
+} from '../../../src/utils/sessionInput';
 
-/** Ändert Name und Tag einer erfassten Session oder löscht sie. */
+type TimePatch = Partial<Pick<SessionEditDraft, 'date' | 'startTime' | 'endTime'>>;
+
+/** Ändert Name, Zeitraum, Lernzeit und Tag einer erfassten Session oder löscht sie. */
 export default function SessionSheet() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const sessionId = Array.isArray(id) ? id[0] : id;
-  const close = useSheetClose();
-  const tags = useTagsStore((state) => state.tags);
   // Stand beim Öffnen: Löscht oder ändert das Sheet die Session selbst, soll
   // sein Inhalt während des Schließens nicht mehr umspringen.
   const [session] = useState(
     () => useSessionsStore.getState().sessions.find((entry) => entry.id === sessionId) ?? null,
   );
-  const updateSessionEntry = useSessionsStore((state) => state.updateSessionEntry);
-  const deleteSessionEntry = useSessionsStore((state) => state.deleteSessionEntry);
-  const [title, setTitle] = useState(session?.title ?? '');
-  const [tagId, setTagId] = useState(session?.tagId ?? '');
-  const [isSaving, setIsSaving] = useState(false);
 
   if (!session) {
     return (
@@ -41,22 +45,87 @@ export default function SessionSheet() {
     );
   }
 
+  return <SessionEditor session={session} />;
+}
+
+const SessionEditor = ({ session }: { session: Session }) => {
+  const close = useSheetClose();
+  const tags = useTagsStore((state) => state.tags);
+  const updateSessionEntry = useSessionsStore((state) => state.updateSessionEntry);
+  const deleteSessionEntry = useSessionsStore((state) => state.deleteSessionEntry);
+  const [draft, setDraft] = useState(() => toSessionEditDraft(session));
+  const [tagId, setTagId] = useState(session.tagId);
+  const [error, setError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  // Pausen der Stoppuhr und des Timers zählen nicht zur Lernzeit. Verschiebt
+  // man Start oder Ende, bleibt die Pause gleich und die Lernzeit wandert mit.
+  const [initialPause] = useState(() => {
+    const recorded = { start: new Date(session.startTime), end: new Date(session.endTime) };
+    return Math.max(0, getRangeMinutes(recorded) - session.durationMinutes);
+  });
+  const pauseMinutes = useRef(initialPause);
+
+  const range = resolveDraftRange(session, draft);
+  const rangeMinutes = range && range.end > range.start ? getRangeMinutes(range) : null;
+  const focusMinutes = parseFocusMinutes(draft.focusMinutes);
+  const focusHint = [
+    focusMinutes ? formatMinutesLong(focusMinutes) : null,
+    rangeMinutes !== null && focusMinutes !== null && focusMinutes <= rangeMinutes
+      ? rangeMinutes > focusMinutes
+        ? `${formatMinutesLong(rangeMinutes - focusMinutes)} Pause`
+        : 'ohne Pause'
+      : null,
+    range && formatDateKey(range.end) !== draft.date ? 'endet am Folgetag' : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  const updateTimes = (patch: TimePatch) => {
+    const next = { ...draft, ...patch };
+    const nextRange = resolveDraftRange(session, next);
+
+    if (nextRange && nextRange.end > nextRange.start) {
+      next.focusMinutes = String(Math.max(1, getRangeMinutes(nextRange) - pauseMinutes.current));
+    }
+
+    setDraft(next);
+    setError(null);
+  };
+
+  const updateFocus = (value: string) => {
+    const minutes = parseFocusMinutes(value);
+
+    if (minutes !== null && rangeMinutes !== null) {
+      pauseMinutes.current = Math.max(0, rangeMinutes - minutes);
+    }
+
+    setDraft({ ...draft, focusMinutes: value });
+    setError(null);
+  };
+
   const save = async () => {
-    if (!title.trim() || !tagId || isSaving) {
+    if (!tagId || isSaving) {
+      return;
+    }
+
+    const result = validateSessionEdit(session, draft);
+
+    if ('error' in result) {
+      setError(result.error);
       return;
     }
 
     setIsSaving(true);
 
     try {
-      await updateSessionEntry(session.id, { title, tagId });
+      await updateSessionEntry(session.id, { ...result, tagId });
       haptics.success();
       close();
-    } catch (error) {
+    } catch (saveError) {
       setIsSaving(false);
       Alert.alert(
         'Session konnte nicht gespeichert werden',
-        error instanceof Error ? error.message : 'Unbekannter Fehler',
+        saveError instanceof Error ? saveError.message : 'Unbekannter Fehler',
       );
     }
   };
@@ -75,30 +144,78 @@ export default function SessionSheet() {
     try {
       await deleteSessionEntry(session.id);
       close();
-    } catch (error) {
+    } catch (deleteError) {
       Alert.alert(
         'Session konnte nicht gelöscht werden',
-        error instanceof Error ? error.message : 'Unbekannter Fehler',
+        deleteError instanceof Error ? deleteError.message : 'Unbekannter Fehler',
       );
     }
   };
 
   return (
     <Sheet title="Session bearbeiten">
-      <Text style={styles.meta}>
-        {formatShortDateLabel(session.date)} · {formatTimeLabel(session.startTime)}–
-        {formatTimeLabel(session.endTime)} · {formatHoursClock(session.durationMinutes)} Std.
-      </Text>
       <TextField
         label="Name"
-        value={title}
-        onChangeText={setTitle}
+        value={draft.title}
+        onChangeText={(title) => {
+          setDraft({ ...draft, title });
+          setError(null);
+        }}
         placeholder="Session benennen"
+      />
+      <View style={styles.row}>
+        <View style={styles.dateField}>
+          <TextField
+            label="Datum"
+            value={draft.date}
+            onChangeText={(date) => updateTimes({ date })}
+            placeholder="2026-04-04"
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="numbers-and-punctuation"
+          />
+        </View>
+        <View style={styles.timeField}>
+          <TextField
+            label="Start"
+            value={draft.startTime}
+            onChangeText={(startTime) => updateTimes({ startTime })}
+            placeholder="09:00"
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="numbers-and-punctuation"
+          />
+        </View>
+        <View style={styles.timeField}>
+          <TextField
+            label="Ende"
+            value={draft.endTime}
+            onChangeText={(endTime) => updateTimes({ endTime })}
+            placeholder="09:25"
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="numbers-and-punctuation"
+          />
+        </View>
+      </View>
+      <TextField
+        label="Lernzeit in Minuten"
+        value={draft.focusMinutes}
+        onChangeText={updateFocus}
+        placeholder="25"
+        keyboardType="number-pad"
+        helperText={focusHint || undefined}
+        accessibilityHint="Zeit ohne Pausen, die in die Statistik eingeht"
       />
       <View style={styles.tags}>
         <Text style={styles.label}>Tag</Text>
         <TagChips tags={tags} selectedTagId={tagId} onSelect={setTagId} />
       </View>
+      {error ? (
+        <Text style={styles.error} accessibilityRole="alert">
+          {error}
+        </Text>
+      ) : null}
       <View style={styles.actions}>
         <View style={styles.action}>
           <Button label="Löschen" variant="danger" onPress={() => void remove()} />
@@ -107,19 +224,28 @@ export default function SessionSheet() {
           <Button
             label="Sichern"
             onPress={() => void save()}
-            disabled={!title.trim() || !tagId || isSaving}
+            disabled={!draft.title.trim() || !tagId || isSaving}
           />
         </View>
       </View>
     </Sheet>
   );
-}
+};
 
 const styles = themedStyles(() => ({
   meta: {
     color: colors.textSecondary,
     fontSize: 14,
-    fontVariant: ['tabular-nums'],
+  },
+  row: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  dateField: {
+    flex: 1.5,
+  },
+  timeField: {
+    flex: 1,
   },
   tags: {
     gap: 8,
@@ -128,6 +254,11 @@ const styles = themedStyles(() => ({
     paddingHorizontal: 4,
     color: colors.textSecondary,
     fontSize: 13,
+    fontWeight: '600',
+  },
+  error: {
+    color: colors.danger,
+    fontSize: 14,
     fontWeight: '600',
   },
   actions: {
