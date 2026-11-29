@@ -36,6 +36,10 @@ export interface UpdateSessionAssignmentInput {
 export interface UpdateSessionInput {
   title: string;
   tagId: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  durationMinutes: number;
 }
 
 export interface SessionDeletePayload {
