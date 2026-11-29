@@ -165,7 +165,7 @@ native Abhängigkeiten auskommen:
 | Statistik | Balken antippbar (Woche/Monat → Tag, Gesamt → Monat) | ST1 |
 | Statistik | Vergleich mit dem vorigen Zeitraum (ein laufender Zeitraum nur mit dem gleich langen Stück davor), Serie aktiver Tage, Tagesziel in der Tagesansicht | ST2, ST3, ST4 |
 | Statistik | Nachtragen: Schnellwahl für Datum und Dauer, Live-Dauer, Zifferntastatur | ST5 |
-| Statistik | Session-Sheet: Datum, Start, Ende und Lernzeit korrigierbar. Die Pause bleibt beim Verschieben erhalten, ein Ende vor dem Start zählt zum Folgetag | ST7 |
+| Statistik | Session-Sheet: Datum, Start, Ende, Lernzeit und gesamte Pause korrigierbar. Lernzeit und Pause ergeben zusammen den Zeitraum; beim Verschieben von Start oder Ende bleibt die Pause erhalten, ein Ende vor dem Start zählt zum Folgetag | ST7 |
 | Darstellung | Neue Farbwelt „Schwarz“: echtes Schwarz ohne farbige Lichtflecken, gut für OLED | – |
 
 Neue reine Logik liegt in `src/utils/` und ist mit Tests abgedeckt (`timerCycle`,
