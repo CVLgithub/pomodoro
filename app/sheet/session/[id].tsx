@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { Alert, Text, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 
@@ -19,7 +19,7 @@ import { haptics } from '../../../src/utils/haptics';
 import {
   SessionEditDraft,
   getRangeMinutes,
-  parseFocusMinutes,
+  parseMinutes,
   resolveDraftRange,
   toSessionEditDraft,
   validateSessionEdit,
@@ -27,7 +27,7 @@ import {
 
 type TimePatch = Partial<Pick<SessionEditDraft, 'date' | 'startTime' | 'endTime'>>;
 
-/** Ändert Name, Zeitraum, Lernzeit und Tag einer erfassten Session oder löscht sie. */
+/** Ändert Name, Zeitraum, Lernzeit, Pause und Tag einer erfassten Session oder löscht sie. */
 export default function SessionSheet() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const sessionId = Array.isArray(id) ? id[0] : id;
@@ -57,50 +57,58 @@ const SessionEditor = ({ session }: { session: Session }) => {
   const [tagId, setTagId] = useState(session.tagId);
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
-  // Pausen der Stoppuhr und des Timers zählen nicht zur Lernzeit. Verschiebt
-  // man Start oder Ende, bleibt die Pause gleich und die Lernzeit wandert mit.
-  const [initialPause] = useState(() => {
-    const recorded = { start: new Date(session.startTime), end: new Date(session.endTime) };
-    return Math.max(0, getRangeMinutes(recorded) - session.durationMinutes);
-  });
-  const pauseMinutes = useRef(initialPause);
 
+  // Lernzeit und Pause teilen sich den Zeitraum zwischen Start und Ende.
+  // Verschiebt man Start oder Ende, bleibt die Pause gleich und die Lernzeit
+  // wandert mit. Ändert man eines der beiden Minutenfelder, folgt das andere.
   const range = resolveDraftRange(session, draft);
   const rangeMinutes = range && range.end > range.start ? getRangeMinutes(range) : null;
-  const focusMinutes = parseFocusMinutes(draft.focusMinutes);
-  const focusHint = [
-    focusMinutes ? formatMinutesLong(focusMinutes) : null,
-    rangeMinutes !== null && focusMinutes !== null && focusMinutes <= rangeMinutes
-      ? rangeMinutes > focusMinutes
-        ? `${formatMinutesLong(rangeMinutes - focusMinutes)} Pause`
-        : 'ohne Pause'
-      : null,
+  const focusMinutes = parseMinutes(draft.focusMinutes);
+  const rangeHint = [
+    rangeMinutes !== null ? `Zeitraum ${formatMinutesLong(rangeMinutes)}` : null,
+    focusMinutes ? `Lernzeit ${formatMinutesLong(focusMinutes)}` : null,
     range && formatDateKey(range.end) !== draft.date ? 'endet am Folgetag' : null,
   ]
     .filter(Boolean)
     .join(' · ');
 
-  const updateTimes = (patch: TimePatch) => {
-    const next = { ...draft, ...patch };
-    const nextRange = resolveDraftRange(session, next);
-
-    if (nextRange && nextRange.end > nextRange.start) {
-      next.focusMinutes = String(Math.max(1, getRangeMinutes(nextRange) - pauseMinutes.current));
-    }
-
+  const update = (next: SessionEditDraft) => {
     setDraft(next);
     setError(null);
   };
 
-  const updateFocus = (value: string) => {
-    const minutes = parseFocusMinutes(value);
+  const updateTimes = (patch: TimePatch) => {
+    const next = { ...draft, ...patch };
+    const nextRange = resolveDraftRange(session, next);
+    const pause = parseMinutes(next.pauseMinutes);
 
-    if (minutes !== null && rangeMinutes !== null) {
-      pauseMinutes.current = Math.max(0, rangeMinutes - minutes);
+    if (nextRange && nextRange.end > nextRange.start && pause !== null) {
+      next.focusMinutes = String(Math.max(1, getRangeMinutes(nextRange) - pause));
     }
 
-    setDraft({ ...draft, focusMinutes: value });
-    setError(null);
+    update(next);
+  };
+
+  const updateFocus = (value: string) => {
+    const minutes = parseMinutes(value);
+    const next = { ...draft, focusMinutes: value };
+
+    if (minutes !== null && rangeMinutes !== null) {
+      next.pauseMinutes = String(Math.max(0, rangeMinutes - minutes));
+    }
+
+    update(next);
+  };
+
+  const updatePause = (value: string) => {
+    const minutes = parseMinutes(value);
+    const next = { ...draft, pauseMinutes: value };
+
+    if (minutes !== null && rangeMinutes !== null) {
+      next.focusMinutes = String(Math.max(0, rangeMinutes - minutes));
+    }
+
+    update(next);
   };
 
   const save = async () => {
@@ -157,10 +165,7 @@ const SessionEditor = ({ session }: { session: Session }) => {
       <TextField
         label="Name"
         value={draft.title}
-        onChangeText={(title) => {
-          setDraft({ ...draft, title });
-          setError(null);
-        }}
+        onChangeText={(title) => update({ ...draft, title })}
         placeholder="Session benennen"
       />
       <View style={styles.row}>
@@ -198,15 +203,31 @@ const SessionEditor = ({ session }: { session: Session }) => {
           />
         </View>
       </View>
-      <TextField
-        label="Lernzeit in Minuten"
-        value={draft.focusMinutes}
-        onChangeText={updateFocus}
-        placeholder="25"
-        keyboardType="number-pad"
-        helperText={focusHint || undefined}
-        accessibilityHint="Zeit ohne Pausen, die in die Statistik eingeht"
-      />
+      <View style={styles.minutes}>
+        <View style={styles.row}>
+          <View style={styles.minutesField}>
+            <TextField
+              label="Lernzeit (Min.)"
+              value={draft.focusMinutes}
+              onChangeText={updateFocus}
+              placeholder="25"
+              keyboardType="number-pad"
+              accessibilityHint="Zeit ohne Pausen, die in die Statistik eingeht"
+            />
+          </View>
+          <View style={styles.minutesField}>
+            <TextField
+              label="Pause (Min.)"
+              value={draft.pauseMinutes}
+              onChangeText={updatePause}
+              placeholder="0"
+              keyboardType="number-pad"
+              accessibilityHint="Gesamte Pausenzeit zwischen Start und Ende"
+            />
+          </View>
+        </View>
+        {rangeHint ? <Text style={styles.hint}>{rangeHint}</Text> : null}
+      </View>
       <View style={styles.tags}>
         <Text style={styles.label}>Tag</Text>
         <TagChips tags={tags} selectedTagId={tagId} onSelect={setTagId} />
@@ -246,6 +267,17 @@ const styles = themedStyles(() => ({
   },
   timeField: {
     flex: 1,
+  },
+  minutes: {
+    gap: 8,
+  },
+  minutesField: {
+    flex: 1,
+  },
+  hint: {
+    paddingHorizontal: 4,
+    color: colors.textMuted,
+    fontSize: 13,
   },
   tags: {
     gap: 8,
