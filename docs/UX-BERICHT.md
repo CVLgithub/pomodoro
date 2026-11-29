@@ -165,6 +165,7 @@ native Abhängigkeiten auskommen:
 | Statistik | Balken antippbar (Woche/Monat → Tag, Gesamt → Monat) | ST1 |
 | Statistik | Vergleich mit dem vorigen Zeitraum (ein laufender Zeitraum nur mit dem gleich langen Stück davor), Serie aktiver Tage, Tagesziel in der Tagesansicht | ST2, ST3, ST4 |
 | Statistik | Nachtragen: Schnellwahl für Datum und Dauer, Live-Dauer, Zifferntastatur | ST5 |
+| Statistik | Session-Sheet: Datum, Start, Ende und Lernzeit korrigierbar. Die Pause bleibt beim Verschieben erhalten, ein Ende vor dem Start zählt zum Folgetag | ST7 |
 | Darstellung | Neue Farbwelt „Schwarz“: echtes Schwarz ohne farbige Lichtflecken, gut für OLED | – |
 
 Neue reine Logik liegt in `src/utils/` und ist mit Tests abgedeckt (`timerCycle`,
@@ -178,5 +179,5 @@ Neue reine Logik liegt in `src/utils/` und ist mit Tests abgedeckt (`timerCycle`
   Activities, Widgets). Sie brauchen eine eigene Entscheidung und einen Gerätetest.
 - **A2 (Play-Taste je Aufgabe)**: ausprobiert und wieder entfernt; die Zeilen wirkten damit
   überladen. Die Aufgabe wird weiter im Timer gewählt.
-- **A8, ST7**: benötigen Schemaänderungen (Migration v13) und Anpassungen an der Sync-Payload
+- **A8**: benötigt eine Schemaänderung (Migration v13) und Anpassungen an der Sync-Payload
   im Backend.

@@ -13,7 +13,7 @@ import {
   updateSessionAssignment,
 } from '../db/repositories/sessionsRepository';
 import { getTaskById } from '../db/repositories/tasksRepository';
-import { Session } from '../types/session';
+import { Session, UpdateSessionInput } from '../types/session';
 import { syncManager } from '../services/sync/syncManager';
 import { toSessionPushPayload } from '../services/sync/payloads';
 import { differenceInMinutes } from '../utils/date';
@@ -39,7 +39,7 @@ interface SessionsStoreState {
     tagId: string;
   }) => Promise<Session>;
   assignSession: (sessionId: string, options: SessionAssignmentOptions) => Promise<void>;
-  updateSessionEntry: (sessionId: string, input: { title: string; tagId: string }) => Promise<void>;
+  updateSessionEntry: (sessionId: string, input: UpdateSessionInput) => Promise<void>;
   deleteSessionEntry: (sessionId: string) => Promise<void>;
   restoreSessionEntry: (sessionId: string) => Promise<void>;
 }
@@ -130,6 +130,10 @@ export const useSessionsStore = create<SessionsStoreState>((set, get) => ({
   updateSessionEntry: async (sessionId, input) => {
     if (!input.title.trim()) {
       throw new Error('Bitte gib einen Namen ein.');
+    }
+
+    if (!Number.isInteger(input.durationMinutes) || input.durationMinutes < 1) {
+      throw new Error('Die Lernzeit muss mindestens 1 Minute betragen.');
     }
 
     const updatedSession = await updateSession(sessionId, input);

@@ -220,6 +220,10 @@ export const updateSession = async (
     ...existingSession,
     title: input.title.trim(),
     tagId: input.tagId,
+    date: input.date,
+    startTime: input.startTime,
+    endTime: input.endTime,
+    durationMinutes: input.durationMinutes,
     syncStatus: 'pending',
     updatedAt: toLocalIsoString(),
   };
@@ -227,11 +231,16 @@ export const updateSession = async (
   await db.runAsync(
     `
       UPDATE sessions
-      SET title = ?, tagId = ?, syncStatus = ?, updatedAt = ?
+      SET title = ?, tagId = ?, date = ?, startTime = ?, endTime = ?, durationMinutes = ?,
+          syncStatus = ?, updatedAt = ?
       WHERE id = ?;
     `,
     updatedSession.title,
     updatedSession.tagId,
+    updatedSession.date,
+    updatedSession.startTime,
+    updatedSession.endTime,
+    updatedSession.durationMinutes,
     updatedSession.syncStatus,
     updatedSession.updatedAt,
     updatedSession.id,
