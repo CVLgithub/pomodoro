@@ -16,6 +16,8 @@ const NOTIFY_ON_FOCUS_END_KEY = 'notifyOnFocusEnd';
 const NOTIFY_ON_BREAK_END_KEY = 'notifyOnBreakEnd';
 const DAILY_FOCUS_GOAL_HOURS_KEY = 'dailyFocusGoalHours';
 const DAILY_FOCUS_GOAL_NOTIFIED_DATE_KEY = 'dailyFocusGoalNotifiedDate';
+const TRIGGER_LAMETRIC_ON_DAILY_GOAL_KEY = 'triggerLaMetricOnDailyGoal';
+const DAILY_FOCUS_GOAL_HOOK_DATE_KEY = 'dailyFocusGoalHookDate';
 const AUTO_SWITCH_TO_BREAKS_KEY = 'autoSwitchToBreaks';
 const TAG_GROUPS_KEY = 'tagGroups';
 const START_PAGE_KEY = 'startPage';
@@ -157,11 +159,12 @@ export const getNotificationPreferences = async (): Promise<NotificationPreferen
     `
       SELECT key, value
       FROM app_settings
-      WHERE key IN (?, ?, ?);
+      WHERE key IN (?, ?, ?, ?);
     `,
     NOTIFY_ON_FOCUS_END_KEY,
     NOTIFY_ON_BREAK_END_KEY,
     DAILY_FOCUS_GOAL_HOURS_KEY,
+    TRIGGER_LAMETRIC_ON_DAILY_GOAL_KEY,
   );
 
   const settings = Object.fromEntries(rows.map((row) => [row.key, row.value]));
@@ -184,6 +187,10 @@ export const getNotificationPreferences = async (): Promise<NotificationPreferen
       dailyFocusGoalHours !== null && Number.isFinite(dailyFocusGoalHours)
         ? dailyFocusGoalHours
         : DEFAULT_NOTIFICATION_PREFERENCES.dailyFocusGoalHours,
+    triggerLaMetricOnDailyGoal:
+      settings[TRIGGER_LAMETRIC_ON_DAILY_GOAL_KEY] === undefined
+        ? DEFAULT_NOTIFICATION_PREFERENCES.triggerLaMetricOnDailyGoal
+        : settings[TRIGGER_LAMETRIC_ON_DAILY_GOAL_KEY] === 'true',
   };
 };
 
@@ -310,6 +317,16 @@ export const saveNotificationPreferences = async (
       value.dailyFocusGoalHours === null ? 'off' : String(value.dailyFocusGoalHours),
       now,
     );
+    await transaction.runAsync(
+      `
+        INSERT INTO app_settings (key, value, updatedAt)
+        VALUES (?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updatedAt = excluded.updatedAt;
+      `,
+      TRIGGER_LAMETRIC_ON_DAILY_GOAL_KEY,
+      value.triggerLaMetricOnDailyGoal ? 'true' : 'false',
+      now,
+    );
   });
 
   return value;
@@ -335,6 +352,31 @@ export const saveDailyFocusGoalNotifiedDate = async (dateKey: string): Promise<v
       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updatedAt = excluded.updatedAt;
     `,
     DAILY_FOCUS_GOAL_NOTIFIED_DATE_KEY,
+    dateKey,
+    toLocalIsoString(),
+  );
+};
+
+export const getDailyFocusGoalHookDate = async (): Promise<string | null> => {
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<SettingRow>(
+    'SELECT value FROM app_settings WHERE key = ?;',
+    DAILY_FOCUS_GOAL_HOOK_DATE_KEY,
+  );
+
+  return row?.value ?? null;
+};
+
+export const saveDailyFocusGoalHookDate = async (dateKey: string): Promise<void> => {
+  const db = await getDatabase();
+
+  await db.runAsync(
+    `
+      INSERT INTO app_settings (key, value, updatedAt)
+      VALUES (?, ?, ?)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updatedAt = excluded.updatedAt;
+    `,
+    DAILY_FOCUS_GOAL_HOOK_DATE_KEY,
     dateKey,
     toLocalIsoString(),
   );

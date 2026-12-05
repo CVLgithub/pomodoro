@@ -218,3 +218,16 @@ Beim Abruf über `GET /entries` erwartet die App folgendes JSON-Format (`Entries
 ```
 
 > **Abwärtskompatibilität beim Downsync:** Falls das Backend `isCompleted` oder `completedAt` bei `tags` oder `tagGroups` (noch) weglässt, behandelt `normalizeEntries` in `src/services/sync/downsyncService.ts` fehlende Werte automatisch als `isCompleted: false` und `completedAt: null`.
+
+---
+
+## 4. LaMetric-Hook beim Tagesziel (`POST /learned-time/lametric`)
+
+Erreicht eine beendete Fokus-Session erstmals am Tag das Tagesziel (`dailyFocusGoalHours`), sendet die App nach dem erfolgreichen Session-Push:
+
+```http
+POST <backendUrl>/learned-time/lametric HTTP/1.1
+X-User-Id: <userId>
+```
+
+Das Backend schickt daraufhin die Lernzeiten der letzten 7 Tage an `HOMEASSISTANT_WEBHOOK_URL`. Pro Tag wird der Hook höchstens einmal erfolgreich ausgelöst (Einstellung `dailyFocusGoalHookDate`). Fehler (Backend offline, keine Webhook-URL) werden still ignoriert. Quelle: `src/store/timerStore.ts`, `src/services/api/learnedTimeService.ts`.
