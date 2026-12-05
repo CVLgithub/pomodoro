@@ -2,7 +2,13 @@ import { create } from 'zustand';
 
 import { GENERAL_TAG_ID } from '../constants/config';
 import { createSession } from '../db/repositories/sessionsRepository';
-import { getDailyFocusGoalNotifiedDate, saveDailyFocusGoalNotifiedDate } from '../db/repositories/settingsRepository';
+import {
+  getDailyFocusGoalHookDate,
+  getDailyFocusGoalNotifiedDate,
+  saveDailyFocusGoalHookDate,
+  saveDailyFocusGoalNotifiedDate,
+} from '../db/repositories/settingsRepository';
+import { triggerLaMetricChart } from '../services/api/learnedTimeService';
 import { notificationService } from '../services/notifications/notificationService';
 import { getTagById } from '../db/repositories/tagsRepository';
 import { getTaskById } from '../db/repositories/tasksRepository';
@@ -52,14 +58,6 @@ const stripUpdatedAt = (state: TimerStateRecord): TimerStateShape => {
   return rest;
 };
 
-const swallowSyncError = async (work: Promise<void>): Promise<void> => {
-  try {
-    await work;
-  } catch {
-    // Sync failures are stored in the queue.
-  }
-};
-
 const syncTimerCompletionNotification = async (
   mode: TimerMode,
   remainingSeconds: number,
@@ -82,20 +80,15 @@ const syncTimerCompletionNotification = async (
   await notificationService.scheduleTimerCompletionNotification(mode, remainingSeconds);
 };
 
-const maybeNotifyDailyFocusGoalReached = async (sessionDurationMinutes: number): Promise<void> => {
-  const preferences = useSettingsStore.getState().notificationPreferences;
-  const targetHours = preferences.dailyFocusGoalHours;
+/** Prüft, ob diese Session das Tagesziel erstmals erreicht. Gibt dann die Zielstunden zurück. */
+const getNewlyReachedDailyFocusGoalHours = (sessionDurationMinutes: number): number | null => {
+  const targetHours = useSettingsStore.getState().notificationPreferences.dailyFocusGoalHours;
 
   if (!targetHours) {
-    return;
+    return null;
   }
 
   const todayKey = getTodayDateKey();
-  const lastNotifiedDate = await getDailyFocusGoalNotifiedDate();
-  if (lastNotifiedDate === todayKey) {
-    return;
-  }
-
   const todaysMinutesBeforeCompletion = useSessionsStore
     .getState()
     .sessions.filter((session) => session.date === todayKey)
@@ -107,6 +100,16 @@ const maybeNotifyDailyFocusGoalReached = async (sessionDurationMinutes: number):
     todaysMinutesBeforeCompletion >= targetMinutes ||
     todaysMinutesAfterCompletion < targetMinutes
   ) {
+    return null;
+  }
+
+  return targetHours;
+};
+
+const maybeNotifyDailyFocusGoalReached = async (targetHours: number): Promise<void> => {
+  const todayKey = getTodayDateKey();
+  const lastNotifiedDate = await getDailyFocusGoalNotifiedDate();
+  if (lastNotifiedDate === todayKey) {
     return;
   }
 
@@ -117,6 +120,21 @@ const maybeNotifyDailyFocusGoalReached = async (sessionDurationMinutes: number):
 
   await notificationService.sendDailyGoalReachedNotification(targetHours);
   await saveDailyFocusGoalNotifiedDate(todayKey);
+};
+
+/** Löst beim ersten Erreichen des Tagesziels den LaMetric-Chart (Home-Assistant-Webhook) aus. */
+const maybeTriggerDailyFocusGoalHook = async (): Promise<void> => {
+  const todayKey = getTodayDateKey();
+  if ((await getDailyFocusGoalHookDate()) === todayKey) {
+    return;
+  }
+
+  try {
+    await triggerLaMetricChart();
+    await saveDailyFocusGoalHookDate(todayKey);
+  } catch {
+    // Der Hook ist optional (Backend ohne Webhook-URL, offline): Fehler nicht an die UI geben.
+  }
 };
 
 /** Speichert die Fokuszeit einer beendeten Session und stößt Statistik, Tagesziel und Sync an. */
@@ -132,10 +150,26 @@ const recordFocusSession = async (
   }
 
   const createdSession = await createSession(sessionInput);
-  await maybeNotifyDailyFocusGoalReached(createdSession.durationMinutes);
+  const reachedGoalHours = getNewlyReachedDailyFocusGoalHours(createdSession.durationMinutes);
+  if (reachedGoalHours !== null) {
+    await maybeNotifyDailyFocusGoalReached(reachedGoalHours);
+  }
   await useSessionsStore.getState().loadSessions();
-  await swallowSyncError(syncManager.pushSession(toSessionPushPayload(createdSession)));
+
+  let isSessionSynced = true;
+  try {
+    await syncManager.pushSession(toSessionPushPayload(createdSession));
+  } catch {
+    // Sync failures are stored in the queue.
+    isSessionSynced = false;
+  }
   await useSyncStore.getState().loadQueue();
+
+  // Das Backend rechnet mit den synchronisierten Sessions, daher erst nach erfolgreichem Push.
+  const { triggerLaMetricOnDailyGoal } = useSettingsStore.getState().notificationPreferences;
+  if (reachedGoalHours !== null && triggerLaMetricOnDailyGoal && isSessionSynced) {
+    await maybeTriggerDailyFocusGoalHook();
+  }
   return createdSession;
 };
 

@@ -106,6 +106,15 @@ export default function NotificationSettingsScreen() {
           <Text style={styles.goalScaleLabel}>{formatGoal(DAILY_FOCUS_GOAL_MAX_HOURS)}</Text>
         </View>
       </SectionCard>
+
+      <ListGroup title="Smart Home">
+        <ToggleRow
+          label="LaMetric-Chart"
+          detail="Zeigt beim Erreichen des Tagesziels die Lernzeiten der letzten 7 Tage auf der LaMetric."
+          value={preferences.triggerLaMetricOnDailyGoal}
+          onValueChange={(value) => update({ triggerLaMetricOnDailyGoal: value })}
+        />
+      </ListGroup>
     </Screen>
   );
 }

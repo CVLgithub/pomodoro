@@ -4,6 +4,7 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
   notifyOnFocusEnd: true,
   notifyOnBreakEnd: true,
   dailyFocusGoalHours: null,
+  triggerLaMetricOnDailyGoal: true,
 };
 
 /** Bereich des Tagesziel-Reglers; 0 Stunden heißt „aus“. */
