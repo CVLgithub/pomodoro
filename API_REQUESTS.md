@@ -231,3 +231,56 @@ X-User-Id: <userId>
 ```
 
 Das Backend schickt daraufhin die Lernzeiten der letzten 7 Tage an `HOMEASSISTANT_WEBHOOK_URL`. Pro Tag wird der Hook höchstens einmal erfolgreich ausgelöst (Einstellung `dailyFocusGoalHookDate`). Fehler (Backend offline, keine Webhook-URL) werden still ignoriert. Quelle: `src/store/timerStore.ts`, `src/services/api/learnedTimeService.ts`.
+
+---
+
+## 5. Live-Sync des Timers (Testfeature): `GET` / `PUT /timer/live`
+
+Nur aktiv, wenn auf dem Gerät unter Einstellungen › Synchronisierung „Timer live synchronisieren (Test)“ eingeschaltet ist (Einstellung `liveTimerSyncEnabled`, lokal pro Gerät, Standard: aus). Quelle: `src/services/timer/liveTimerSync.ts`, `src/hooks/useLiveTimerSync.ts`.
+
+Der Server hält je userId einen Timer-Zustand mit fortlaufender `revision`. Die App fragt im Vordergrund alle 3 Sekunden ab:
+
+```http
+GET <backendUrl>/timer/live HTTP/1.1
+X-User-Id: <userId>
+```
+
+```json
+{
+  "revision": 7,
+  "deviceId": "3f0c…",
+  "updatedAt": "2026-12-16T15:30:00.000Z",
+  "state": {
+    "activeMode": "focus",
+    "status": "running",
+    "sessionStartedAt": "2026-12-16T16:05:00+01:00",
+    "startedAt": "2026-12-16T16:05:00+01:00",
+    "expectedEndAt": "2026-12-16T16:30:00+01:00",
+    "pausedRemainingSeconds": null,
+    "extraSeconds": 0,
+    "selectedTaskId": null,
+    "selectedTagId": "…",
+    "completedFocusCountInCycle": 1,
+    "focusMinutes": 25,
+    "shortBreakMinutes": 5,
+    "longBreakMinutes": 15
+  }
+}
+```
+
+Ohne gespeicherten Zustand: `{"revision": 0, "deviceId": null, "updatedAt": null, "state": null}`.
+
+Jede lokale Timer-Aktion (Start, Pause, Fortsetzen, +5, Zurücksetzen, Beenden, Modus, Dauer, Zuordnung) schreibt mit der zuletzt gesehenen Revision:
+
+```http
+PUT <backendUrl>/timer/live HTTP/1.1
+Content-Type: application/json
+X-User-Id: <userId>
+
+{ "baseRevision": 7, "deviceId": "<Geräte-ID>", "state": { … wie oben … } }
+```
+
+- `200`: gespeichert, Antwort ist der neue Stand (`revision` + 1).
+- `409`: ein anderes Gerät war schneller; Antwort ist der aktuelle Stand, den die App übernimmt.
+
+Eine abgelaufene Fokus-Session speichert nur das Gerät, das den laufenden Zustand zuletzt geschrieben hat; die anderen Geräte laden sie danach per Downsync nach.

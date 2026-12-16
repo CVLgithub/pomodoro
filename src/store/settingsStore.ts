@@ -11,11 +11,13 @@ import {
   isDevUserIdSetting,
   getBackendUrlSetting,
   getAutoSwitchToBreaksSetting,
+  getLiveTimerSyncEnabledSetting,
   getStartPageSetting,
   getThemeSetting,
   saveNotificationPreferences,
   saveBackendUrlSetting,
   saveAutoSwitchToBreaksSetting,
+  saveLiveTimerSyncEnabledSetting,
   saveStartPageSetting,
   saveThemeSetting,
   saveUserIdSetting,
@@ -33,11 +35,13 @@ import {
 } from '../db/repositories/tagGroupsRepository';
 import { getTagById } from '../db/repositories/tagsRepository';
 import { syncManager } from '../services/sync/syncManager';
+import { liveTimerSync } from '../services/timer/liveTimerSync';
 import { toTagPushPayload } from '../services/sync/payloads';
 import { useStopwatchStore } from './stopwatchStore';
 import { useSyncStore } from './syncStore';
 import { useTagsStore } from './tagsStore';
 import { useTimerStore } from './timerStore';
+import { showToast } from './uiStore';
 
 interface SettingsStoreState {
   backendUrl: string;
@@ -47,6 +51,8 @@ interface SettingsStoreState {
   lastSyncError: string | null;
   notificationPreferences: NotificationPreferences;
   autoSwitchToBreaks: boolean;
+  /** Live-Sync des Timers für dieses Gerät (Testfeature). */
+  liveTimerSyncEnabled: boolean;
   startPage: StartPage;
   theme: ThemeName;
   tagGroups: TagGroup[];
@@ -55,6 +61,7 @@ interface SettingsStoreState {
   saveBackendUrl: (value: string) => Promise<void>;
   saveNotificationPreferences: (value: NotificationPreferences) => Promise<void>;
   saveAutoSwitchToBreaks: (value: boolean) => Promise<void>;
+  saveLiveTimerSyncEnabled: (value: boolean) => Promise<void>;
   saveStartPage: (value: StartPage) => Promise<void>;
   saveTheme: (value: ThemeName) => Promise<void>;
   saveUserId: (value: string) => Promise<string>;
@@ -94,6 +101,7 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
   lastSyncError: null,
   notificationPreferences: DEFAULT_NOTIFICATION_PREFERENCES,
   autoSwitchToBreaks: DEFAULT_AUTO_SWITCH_TO_BREAKS,
+  liveTimerSyncEnabled: false,
   startPage: DEFAULT_START_PAGE,
   theme: DEFAULT_THEME,
   tagGroups: [],
@@ -109,6 +117,7 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
       devUserId,
       syncStatus,
       theme,
+      liveTimerSyncEnabled,
     ] = await Promise.all([
       getNotificationPreferences(),
       getAutoSwitchToBreaksSetting(),
@@ -118,6 +127,7 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
       isDevUserIdSetting(),
       getLastSyncStatus(),
       getThemeSetting(),
+      getLiveTimerSyncEnabledSetting(),
     ]);
     setActiveTheme(theme);
     set({
@@ -127,6 +137,7 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
       isDevUserId: devUserId,
       notificationPreferences,
       autoSwitchToBreaks,
+      liveTimerSyncEnabled,
       tagGroups: groups,
       startPage,
       lastSyncSuccessfulAt: syncStatus.successfulAt,
@@ -146,6 +157,17 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
   saveAutoSwitchToBreaks: async (value) => {
     const autoSwitchToBreaks = await saveAutoSwitchToBreaksSetting(value);
     set({ autoSwitchToBreaks, isHydrated: true });
+  },
+  saveLiveTimerSyncEnabled: async (value) => {
+    const liveTimerSyncEnabled = await saveLiveTimerSyncEnabledSetting(value);
+    set({ liveTimerSyncEnabled, isHydrated: true });
+    if (liveTimerSyncEnabled) {
+      try {
+        await liveTimerSync.enable();
+      } catch {
+        showToast({ message: 'Server nicht erreichbar – Live-Sync startet, sobald er da ist' });
+      }
+    }
   },
   saveStartPage: async (value) => {
     const startPage = await saveStartPageSetting(value);

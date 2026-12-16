@@ -18,6 +18,7 @@ import { toSessionPushPayload } from '../services/sync/payloads';
 import { announceSavedSession } from '../services/feedback/sessionFeedback';
 import { buildFocusSession, isTimerExpired } from '../services/timer/timerResume';
 import { timerEngine } from '../services/timer/timerEngine';
+import { liveTimerSync, SharedTimerState } from '../services/timer/liveTimerSync';
 import { TimerMode, TimerStateRecord } from '../types/timer';
 import { Session } from '../types/session';
 import { getTodayDateKey, toLocalIsoString } from '../utils/date';
@@ -49,6 +50,8 @@ interface TimerStoreState extends TimerStateRecord {
   extend: (minutes: number) => Promise<void>;
   finishNow: () => Promise<void>;
   reconcileWithClock: () => Promise<void>;
+  /** Übernimmt einen Timer-Zustand, den ein anderes Gerät per Live-Sync geschrieben hat. */
+  applyRemoteState: (state: SharedTimerState) => Promise<void>;
   handleDeletedTask: (taskId: string) => Promise<void>;
   handleDeletedTag: (tagId: string) => Promise<void>;
 }
@@ -213,6 +216,7 @@ export const useTimerStore = create<TimerStoreState>((set, get) => ({
       stripUpdatedAt(timerEngine.withMode(current, mode)),
     );
     set({ ...persisted });
+    liveTimerSync.publish(persisted);
   },
   setDurations: async (durations) => {
     const values = Object.values(durations);
@@ -231,6 +235,7 @@ export const useTimerStore = create<TimerStoreState>((set, get) => ({
     }
 
     set({ ...persisted });
+    liveTimerSync.publish(persisted);
   },
   selectTask: async (taskId) => {
     const current = get();
@@ -244,6 +249,7 @@ export const useTimerStore = create<TimerStoreState>((set, get) => ({
         }),
       );
       set({ ...persisted });
+      liveTimerSync.publish(persisted);
       return;
     }
 
@@ -261,6 +267,7 @@ export const useTimerStore = create<TimerStoreState>((set, get) => ({
       }),
     );
     set({ ...persisted });
+    liveTimerSync.publish(persisted);
   },
   setFreeSessionTag: async (tagId) => {
     const current = get();
@@ -278,6 +285,7 @@ export const useTimerStore = create<TimerStoreState>((set, get) => ({
       }),
     );
     set({ ...persisted });
+    liveTimerSync.publish(persisted);
   },
   start: async () => {
     const current = get();
@@ -288,6 +296,7 @@ export const useTimerStore = create<TimerStoreState>((set, get) => ({
     const nextState = timerEngine.start(current);
     const persisted = await saveTimerState(stripUpdatedAt(nextState));
     set({ ...persisted });
+    liveTimerSync.publish(persisted);
     await syncTimerCompletionNotification(
       nextState.activeMode,
       timerEngine.getRemainingSeconds(nextState),
@@ -301,6 +310,7 @@ export const useTimerStore = create<TimerStoreState>((set, get) => ({
 
     const persisted = await saveTimerState(stripUpdatedAt(timerEngine.pause(current)));
     set({ ...persisted });
+    liveTimerSync.publish(persisted);
     await notificationService.cancelTimerCompletionNotification();
   },
   resume: async () => {
@@ -312,6 +322,7 @@ export const useTimerStore = create<TimerStoreState>((set, get) => ({
     const nextState = timerEngine.resume(current);
     const persisted = await saveTimerState(stripUpdatedAt(nextState));
     set({ ...persisted });
+    liveTimerSync.publish(persisted);
     await syncTimerCompletionNotification(
       nextState.activeMode,
       timerEngine.getRemainingSeconds(nextState),
@@ -327,6 +338,7 @@ export const useTimerStore = create<TimerStoreState>((set, get) => ({
     const nextState = timerEngine.extend(current, Math.round(minutes * 60));
     const persisted = await saveTimerState(stripUpdatedAt(nextState));
     set({ ...persisted });
+    liveTimerSync.publish(persisted);
 
     if (nextState.status === 'running') {
       await syncTimerCompletionNotification(
@@ -338,6 +350,7 @@ export const useTimerStore = create<TimerStoreState>((set, get) => ({
   reset: async () => {
     const persisted = await saveTimerState(stripUpdatedAt(timerEngine.reset(get())));
     set({ ...persisted });
+    liveTimerSync.publish(persisted);
     await notificationService.cancelTimerCompletionNotification();
   },
   finishNow: async () => {
@@ -363,6 +376,7 @@ export const useTimerStore = create<TimerStoreState>((set, get) => ({
     }
 
     set({ ...persisted });
+    liveTimerSync.publish(persisted);
 
     if (current.activeMode !== 'focus') {
       return;
@@ -383,6 +397,8 @@ export const useTimerStore = create<TimerStoreState>((set, get) => ({
     }
 
     const requestId = ++completionRequestId;
+    // Hat ein anderes Gerät diesen Lauf geschrieben, speichert es auch die Session.
+    const isRemoteOwned = liveTimerSync.isRemoteOwned();
 
     const completion = timerEngine.complete(current, {
       autoSwitchToBreaks: useSettingsStore.getState().autoSwitchToBreaks,
@@ -401,6 +417,19 @@ export const useTimerStore = create<TimerStoreState>((set, get) => ({
 
     haptics.success();
 
+    if (isRemoteOwned) {
+      showToast({
+        message:
+          completion.completedMode === 'focus'
+            ? 'Fokus geschafft – gespeichert wird auf dem anderen Gerät'
+            : 'Pause vorbei – bereit für die nächste Runde',
+        tone: 'success',
+      });
+      return;
+    }
+
+    liveTimerSync.publish(persisted);
+
     if (completion.completedMode === 'focus') {
       const session = await recordFocusSession(current, completion.completedAt);
       if (session) {
@@ -410,6 +439,25 @@ export const useTimerStore = create<TimerStoreState>((set, get) => ({
     }
 
     showToast({ message: 'Pause vorbei – bereit für die nächste Runde', tone: 'success' });
+  },
+  applyRemoteState: async (remoteState) => {
+    // Eine gerade laufende lokale Abschlussbehandlung soll den Fremdstand nicht überschreiben.
+    ++completionRequestId;
+    ++durationSaveRequestId;
+
+    const nextState: TimerStateRecord = { ...get(), ...remoteState };
+    set({ ...nextState });
+    const persisted = await saveTimerState(stripUpdatedAt(nextState));
+    set({ ...persisted });
+
+    if (persisted.status === 'running') {
+      await syncTimerCompletionNotification(
+        persisted.activeMode,
+        timerEngine.getRemainingSeconds(persisted),
+      );
+    } else {
+      await notificationService.cancelTimerCompletionNotification();
+    }
   },
   handleDeletedTask: async (taskId) => {
     const current = get();
