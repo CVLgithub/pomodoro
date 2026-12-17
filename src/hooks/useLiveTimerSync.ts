@@ -4,14 +4,15 @@ import { AppState, Platform } from 'react-native';
 import { syncAndReload } from '../services/sync/fullSync';
 import { LIVE_TIMER_POLL_INTERVAL_MS, liveTimerSync } from '../services/timer/liveTimerSync';
 import { useSettingsStore } from '../store/settingsStore';
+import { useStopwatchStore } from '../store/stopwatchStore';
 import { useTimerStore } from '../store/timerStore';
 
 /** Wartezeit, bis das andere Gerät die beendete Session an den Server geschickt hat. */
 const SESSION_SYNC_DELAY_MS = 2500;
 
 liveTimerSync.bind({
-  getLocalState: () => useTimerStore.getState(),
-  applyRemoteState: async (remoteState) => {
+  getLocalTimerState: () => useTimerStore.getState(),
+  applyRemoteTimerState: async (remoteState) => {
     const previous = useTimerStore.getState();
     await useTimerStore.getState().applyRemoteState(remoteState);
 
@@ -19,6 +20,17 @@ liveTimerSync.bind({
     const focusEnded =
       previous.activeMode === 'focus' && previous.status !== 'idle' && remoteState.status === 'idle';
     if (focusEnded) {
+      setTimeout(() => void syncAndReload(), SESSION_SYNC_DELAY_MS);
+    }
+  },
+  getLocalStopwatchState: () => useStopwatchStore.getState(),
+  applyRemoteStopwatchState: async (remoteState) => {
+    const previous = useStopwatchStore.getState();
+    await useStopwatchStore.getState().applyRemoteState(remoteState);
+
+    // Ein anderes Gerät hat die Stoppuhr beendet: die gespeicherte Session nachladen.
+    const stopwatchEnded = previous.status === 'running' && remoteState.status === 'idle';
+    if (stopwatchEnded) {
       setTimeout(() => void syncAndReload(), SESSION_SYNC_DELAY_MS);
     }
   },
