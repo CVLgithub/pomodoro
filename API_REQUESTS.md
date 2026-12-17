@@ -234,11 +234,11 @@ Das Backend schickt daraufhin die Lernzeiten der letzten 7 Tage an `HOMEASSISTAN
 
 ---
 
-## 5. Live-Sync des Timers (Testfeature): `GET` / `PUT /timer/live`
+## 5. Live-Sync von Timer & Stoppuhr: `GET` / `PUT /timer/live`
 
-Nur aktiv, wenn auf dem Gerät unter Einstellungen › Synchronisierung „Timer live synchronisieren (Test)“ eingeschaltet ist (Einstellung `liveTimerSyncEnabled`, lokal pro Gerät, Standard: aus). Quelle: `src/services/timer/liveTimerSync.ts`, `src/hooks/useLiveTimerSync.ts`.
+Nur aktiv, wenn auf dem Gerät unter Einstellungen › Synchronisierung „Timer & Stoppuhr live synchronisieren“ eingeschaltet ist (Einstellung `liveTimerSyncEnabled`, lokal pro Gerät, Standard: aus). Quelle: `src/services/timer/liveTimerSync.ts`, `src/hooks/useLiveTimerSync.ts`.
 
-Der Server hält je userId einen Timer-Zustand mit fortlaufender `revision`. Die App fragt im Vordergrund alle 3 Sekunden ab:
+Der Server hält je userId einen Live-Zustand (Timer + optional `stopwatch` + `timerWriterDeviceId`) mit fortlaufender `revision`. Die App fragt im Vordergrund alle 3 Sekunden ab:
 
 ```http
 GET <backendUrl>/timer/live HTTP/1.1
@@ -263,14 +263,25 @@ X-User-Id: <userId>
     "completedFocusCountInCycle": 1,
     "focusMinutes": 25,
     "shortBreakMinutes": 5,
-    "longBreakMinutes": 15
+    "longBreakMinutes": 15,
+    "timerWriterDeviceId": "3f0c…",
+    "stopwatch": {
+      "status": "running",
+      "phase": "active",
+      "sessionStartedAt": "2026-12-16T16:10:00+01:00",
+      "phaseStartedAt": "2026-12-16T16:10:00+01:00",
+      "activeElapsedSeconds": 0,
+      "breakElapsedSeconds": 0,
+      "selectedTaskId": null,
+      "selectedTagId": "…"
+    }
   }
 }
 ```
 
 Ohne gespeicherten Zustand: `{"revision": 0, "deviceId": null, "updatedAt": null, "state": null}`.
 
-Jede lokale Timer-Aktion (Start, Pause, Fortsetzen, +5, Zurücksetzen, Beenden, Modus, Dauer, Zuordnung) schreibt mit der zuletzt gesehenen Revision:
+Jede lokale Aktion am Timer (Start, Pause, Fortsetzen, +5, Zurücksetzen, Beenden, Modus, Dauer, Zuordnung) oder an der Stoppuhr (Start, Pause/Weiter, Beenden, Zuordnung) schreibt mit der zuletzt gesehenen Revision:
 
 ```http
 PUT <backendUrl>/timer/live HTTP/1.1
@@ -281,6 +292,6 @@ X-User-Id: <userId>
 ```
 
 - `200`: gespeichert, Antwort ist der neue Stand (`revision` + 1).
-- `409`: ein anderes Gerät war schneller; Antwort ist der aktuelle Stand, den die App übernimmt.
+- `409`: ein anderes Gerät war schneller; Antwort ist der aktuelle Stand, den die App übernimmt (wurde nur der jeweils andere Bereich Timer vs. Stoppuhr geändert, übernimmt die App diesen und sendet die eigene Änderung auf der neuen Revision erneut).
 
-Eine abgelaufene Fokus-Session speichert nur das Gerät, das den laufenden Zustand zuletzt geschrieben hat; die anderen Geräte laden sie danach per Downsync nach.
+Eine abgelaufene Fokus-Session des Timers speichert nur das Gerät, das den Timer zuletzt geändert hat (`timerWriterDeviceId`); bei der Stoppuhr speichert das Gerät, auf dem „Beenden“ gedrückt wurde. Die anderen Geräte laden die Session danach per Downsync nach.

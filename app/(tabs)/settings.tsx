@@ -145,8 +145,8 @@ export default function SettingsScreen() {
           onPress={() => void syncNow()}
         />
         <ToggleRow
-          label="Timer live synchronisieren (Test)"
-          detail="Start, Pause und Restzeit mit anderen Geräten derselben userId abgleichen. Gilt nur für dieses Gerät."
+          label="Timer & Stoppuhr live synchronisieren"
+          detail="Start, Pause und Stand von Timer und Stoppuhr mit anderen Geräten derselben userId abgleichen. Gilt nur für dieses Gerät."
           value={liveTimerSyncEnabled}
           disabled={!userId}
           onValueChange={(value) =>

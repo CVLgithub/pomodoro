@@ -445,7 +445,17 @@ export const useTimerStore = create<TimerStoreState>((set, get) => ({
     ++completionRequestId;
     ++durationSaveRequestId;
 
-    const nextState: TimerStateRecord = { ...get(), ...remoteState };
+    const validTask = remoteState.selectedTaskId
+      ? await getTaskById(remoteState.selectedTaskId)
+      : null;
+    const validTag = await getTagById(remoteState.selectedTagId);
+    const sanitizedRemote: SharedTimerState = {
+      ...remoteState,
+      selectedTaskId: validTask ? validTask.id : null,
+      selectedTagId: validTag ? validTag.id : GENERAL_TAG_ID,
+    };
+
+    const nextState: TimerStateRecord = { ...get(), ...sanitizedRemote };
     set({ ...nextState });
     const persisted = await saveTimerState(stripUpdatedAt(nextState));
     set({ ...persisted });
