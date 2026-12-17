@@ -51,6 +51,8 @@ export default function SettingsScreen() {
   const lastSyncError = useSettingsStore((state) => state.lastSyncError);
   const saveStartPage = useSettingsStore((state) => state.saveStartPage);
   const saveAutoSwitchToBreaks = useSettingsStore((state) => state.saveAutoSwitchToBreaks);
+  const liveTimerSyncEnabled = useSettingsStore((state) => state.liveTimerSyncEnabled);
+  const saveLiveTimerSyncEnabled = useSettingsStore((state) => state.saveLiveTimerSyncEnabled);
 
   const reportError = (title: string) => (error: unknown) => {
     Alert.alert(title, error instanceof Error ? error.message : 'Unbekannter Fehler');
@@ -141,6 +143,18 @@ export default function SettingsScreen() {
           tone="action"
           disabled={!userId || isSyncing}
           onPress={() => void syncNow()}
+        />
+        <ToggleRow
+          label="Timer & Stoppuhr live synchronisieren"
+          detail="Start, Pause und Stand von Timer und Stoppuhr mit anderen Geräten derselben userId abgleichen. Gilt nur für dieses Gerät."
+          value={liveTimerSyncEnabled}
+          disabled={!userId}
+          onValueChange={(value) =>
+            void saveLiveTimerSyncEnabled(value).catch(
+              reportError('Einstellung konnte nicht gespeichert werden'),
+            )
+          }
+          separated
         />
         <ListRow
           label="Fehlgeschlagene Übertragungen"

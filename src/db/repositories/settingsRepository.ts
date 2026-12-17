@@ -5,6 +5,7 @@ import { resolveStartPage, StartPage } from '../../types/settings';
 import { DEFAULT_THEME, isThemeName, ThemeName } from '../../theme/palettes';
 import { toLocalIsoString } from '../../utils/date';
 import { normalizeTagGroupNames } from '../../utils/tagGroups';
+import { createUuid } from '../../utils/uuid';
 import { getDatabase } from '../client';
 
 type SettingRow = {
@@ -16,6 +17,8 @@ const NOTIFY_ON_FOCUS_END_KEY = 'notifyOnFocusEnd';
 const NOTIFY_ON_BREAK_END_KEY = 'notifyOnBreakEnd';
 const DAILY_FOCUS_GOAL_HOURS_KEY = 'dailyFocusGoalHours';
 const DAILY_FOCUS_GOAL_NOTIFIED_DATE_KEY = 'dailyFocusGoalNotifiedDate';
+const TRIGGER_LAMETRIC_ON_DAILY_GOAL_KEY = 'triggerLaMetricOnDailyGoal';
+const DAILY_FOCUS_GOAL_HOOK_DATE_KEY = 'dailyFocusGoalHookDate';
 const AUTO_SWITCH_TO_BREAKS_KEY = 'autoSwitchToBreaks';
 const TAG_GROUPS_KEY = 'tagGroups';
 const START_PAGE_KEY = 'startPage';
@@ -157,11 +160,12 @@ export const getNotificationPreferences = async (): Promise<NotificationPreferen
     `
       SELECT key, value
       FROM app_settings
-      WHERE key IN (?, ?, ?);
+      WHERE key IN (?, ?, ?, ?);
     `,
     NOTIFY_ON_FOCUS_END_KEY,
     NOTIFY_ON_BREAK_END_KEY,
     DAILY_FOCUS_GOAL_HOURS_KEY,
+    TRIGGER_LAMETRIC_ON_DAILY_GOAL_KEY,
   );
 
   const settings = Object.fromEntries(rows.map((row) => [row.key, row.value]));
@@ -184,6 +188,10 @@ export const getNotificationPreferences = async (): Promise<NotificationPreferen
       dailyFocusGoalHours !== null && Number.isFinite(dailyFocusGoalHours)
         ? dailyFocusGoalHours
         : DEFAULT_NOTIFICATION_PREFERENCES.dailyFocusGoalHours,
+    triggerLaMetricOnDailyGoal:
+      settings[TRIGGER_LAMETRIC_ON_DAILY_GOAL_KEY] === undefined
+        ? DEFAULT_NOTIFICATION_PREFERENCES.triggerLaMetricOnDailyGoal
+        : settings[TRIGGER_LAMETRIC_ON_DAILY_GOAL_KEY] === 'true',
   };
 };
 
@@ -310,6 +318,16 @@ export const saveNotificationPreferences = async (
       value.dailyFocusGoalHours === null ? 'off' : String(value.dailyFocusGoalHours),
       now,
     );
+    await transaction.runAsync(
+      `
+        INSERT INTO app_settings (key, value, updatedAt)
+        VALUES (?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updatedAt = excluded.updatedAt;
+      `,
+      TRIGGER_LAMETRIC_ON_DAILY_GOAL_KEY,
+      value.triggerLaMetricOnDailyGoal ? 'true' : 'false',
+      now,
+    );
   });
 
   return value;
@@ -340,6 +358,31 @@ export const saveDailyFocusGoalNotifiedDate = async (dateKey: string): Promise<v
   );
 };
 
+export const getDailyFocusGoalHookDate = async (): Promise<string | null> => {
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<SettingRow>(
+    'SELECT value FROM app_settings WHERE key = ?;',
+    DAILY_FOCUS_GOAL_HOOK_DATE_KEY,
+  );
+
+  return row?.value ?? null;
+};
+
+export const saveDailyFocusGoalHookDate = async (dateKey: string): Promise<void> => {
+  const db = await getDatabase();
+
+  await db.runAsync(
+    `
+      INSERT INTO app_settings (key, value, updatedAt)
+      VALUES (?, ?, ?)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updatedAt = excluded.updatedAt;
+    `,
+    DAILY_FOCUS_GOAL_HOOK_DATE_KEY,
+    dateKey,
+    toLocalIsoString(),
+  );
+};
+
 export const getThemeSetting = async (): Promise<ThemeName> => {
   const db = await getDatabase();
   const row = await db.getFirstAsync<SettingRow>(
@@ -353,4 +396,73 @@ export const getThemeSetting = async (): Promise<ThemeName> => {
 export const saveThemeSetting = async (value: ThemeName): Promise<ThemeName> => {
   await saveSetting(THEME_KEY, value);
   return value;
+};
+
+const LIVE_TIMER_SYNC_ENABLED_KEY = 'liveTimerSyncEnabled';
+const LIVE_TIMER_SYNC_META_KEY = 'liveTimerSyncMeta';
+const DEVICE_ID_KEY = 'deviceId';
+
+const readSetting = async (key: string): Promise<string | null> => {
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<SettingRow>('SELECT value FROM app_settings WHERE key = ?;', key);
+  return row?.value ?? null;
+};
+
+const writeSetting = async (key: string, value: string): Promise<void> => {
+  const db = await getDatabase();
+  await db.runAsync(
+    `
+      INSERT INTO app_settings (key, value, updatedAt)
+      VALUES (?, ?, ?)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updatedAt = excluded.updatedAt;
+    `,
+    key,
+    value,
+    toLocalIsoString(),
+  );
+};
+
+/** Live-Sync des Timers gilt nur für dieses Gerät und ist standardmäßig aus. */
+export const getLiveTimerSyncEnabledSetting = async (): Promise<boolean> =>
+  (await readSetting(LIVE_TIMER_SYNC_ENABLED_KEY)) === 'true';
+
+export const saveLiveTimerSyncEnabledSetting = async (value: boolean): Promise<boolean> => {
+  await writeSetting(LIVE_TIMER_SYNC_ENABLED_KEY, value ? 'true' : 'false');
+  return value;
+};
+
+/** Zufällige, lokal gespeicherte Kennung dieser App-Instanz. */
+export const getOrCreateDeviceId = async (): Promise<string> => {
+  const existing = (await readSetting(DEVICE_ID_KEY))?.trim();
+  if (existing) {
+    return existing;
+  }
+
+  const deviceId = createUuid();
+  await writeSetting(DEVICE_ID_KEY, deviceId);
+  return deviceId;
+};
+
+export interface LiveTimerSyncMeta {
+  /** Zuletzt gesehene Revision des Server-Zustands. */
+  revision: number;
+  /** Gerät, das den aktuellen Zustand zuletzt geschrieben hat. */
+  writerDeviceId: string | null;
+}
+
+export const getLiveTimerSyncMeta = async (): Promise<LiveTimerSyncMeta> => {
+  const raw = await readSetting(LIVE_TIMER_SYNC_META_KEY);
+  try {
+    const parsed = raw ? (JSON.parse(raw) as Partial<LiveTimerSyncMeta>) : {};
+    return {
+      revision: typeof parsed.revision === 'number' ? parsed.revision : 0,
+      writerDeviceId: typeof parsed.writerDeviceId === 'string' ? parsed.writerDeviceId : null,
+    };
+  } catch {
+    return { revision: 0, writerDeviceId: null };
+  }
+};
+
+export const saveLiveTimerSyncMeta = async (meta: LiveTimerSyncMeta): Promise<void> => {
+  await writeSetting(LIVE_TIMER_SYNC_META_KEY, JSON.stringify(meta));
 };
