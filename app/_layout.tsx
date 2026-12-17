@@ -10,8 +10,10 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { colors } from '../src/constants/colors';
 import { initializeDatabase } from '../src/db/client';
 import { useAppResume } from '../src/hooks/useAppResume';
+import { useLiveTimerSync } from '../src/hooks/useLiveTimerSync';
 import { getEntriesRequestUrl } from '../src/services/api/entriesService';
 import { reloadStores, syncAndReload } from '../src/services/sync/fullSync';
+import { liveTimerSync } from '../src/services/timer/liveTimerSync';
 import { useSettingsStore } from '../src/store/settingsStore';
 import { useStopwatchStore } from '../src/store/stopwatchStore';
 import { useTimerStore } from '../src/store/timerStore';
@@ -49,6 +51,7 @@ export default function RootLayout() {
         // danach im Hintergrund ab, damit ein langsames oder nicht erreichbares
         // Backend den Start nicht aufhält.
         await reloadStores();
+        await liveTimerSync.hydrate();
         await useTimerStore.getState().hydrate();
         await useStopwatchStore.getState().hydrate();
         await useTimerStore.getState().reconcileWithClock();
@@ -79,6 +82,8 @@ export default function RootLayout() {
       : fontError
         ? 'Icon-Fonts konnten nicht geladen werden.'
         : null);
+
+  useLiveTimerSync(isBootstrapped);
 
   useAppResume(async () => {
     await runAutomaticSync('resume');

@@ -8,6 +8,7 @@ import { getTaskById } from '../db/repositories/tasksRepository';
 import { announceSavedSession } from '../services/feedback/sessionFeedback';
 import { toSessionPushPayload } from '../services/sync/payloads';
 import { syncManager } from '../services/sync/syncManager';
+import { liveTimerSync, SharedStopwatchState } from '../services/timer/liveTimerSync';
 import { StopwatchStateRecord } from '../types/stopwatch';
 import { formatDateKey, toLocalIsoString } from '../utils/date';
 import { useSessionsStore } from './sessionsStore';
@@ -25,6 +26,8 @@ interface StopwatchStoreState extends StopwatchStateRecord {
   stop: () => Promise<void>;
   selectTask: (taskId: string | null) => Promise<void>;
   setFreeSessionTag: (tagId: string) => Promise<void>;
+  /** Übernimmt einen Stoppuhr-Zustand, den ein anderes Gerät per Live-Sync geschrieben hat. */
+  applyRemoteState: (state: SharedStopwatchState) => Promise<void>;
   handleDeletedTask: (taskId: string) => Promise<void>;
   handleDeletedTag: (tagId: string) => Promise<void>;
 }
@@ -104,6 +107,7 @@ export const useStopwatchStore = create<StopwatchStoreState>((set, get) => ({
 
     await saveStopwatchState(nextState);
     set({ ...nextState });
+    liveTimerSync.publishStopwatch(nextState);
   },
   switchPhase: async () => {
     const current = get();
@@ -129,6 +133,7 @@ export const useStopwatchStore = create<StopwatchStoreState>((set, get) => ({
 
     await saveStopwatchState(nextState);
     set({ ...nextState });
+    liveTimerSync.publishStopwatch(nextState);
   },
   stop: async () => {
     const current = get();
@@ -142,6 +147,11 @@ export const useStopwatchStore = create<StopwatchStoreState>((set, get) => ({
       current.activeElapsedSeconds +
       (current.phase === 'active' ? currentPhaseSeconds : 0);
     const startTime = current.sessionStartedAt ?? toLocalIsoString(now);
+
+    const nextState = resetStopwatch(current);
+    await saveStopwatchState(nextState);
+    set({ ...nextState });
+    liveTimerSync.publishStopwatch(nextState);
 
     if (activeElapsedSeconds >= MIN_RECORDED_SECONDS) {
       const task = current.selectedTaskId ? await getTaskById(current.selectedTaskId) : null;
@@ -163,10 +173,6 @@ export const useStopwatchStore = create<StopwatchStoreState>((set, get) => ({
     } else {
       showToast({ message: 'Unter 30 Sekunden Fokus – nichts gespeichert' });
     }
-
-    const nextState = resetStopwatch(current);
-    await saveStopwatchState(nextState);
-    set({ ...nextState });
   },
   selectTask: async (taskId) => {
     const current = get();
@@ -174,6 +180,7 @@ export const useStopwatchStore = create<StopwatchStoreState>((set, get) => ({
       const nextState = { ...current, selectedTaskId: null };
       await saveStopwatchState(nextState);
       set({ ...nextState });
+      liveTimerSync.publishStopwatch(nextState);
       return;
     }
 
@@ -189,6 +196,7 @@ export const useStopwatchStore = create<StopwatchStoreState>((set, get) => ({
     };
     await saveStopwatchState(nextState);
     set({ ...nextState });
+    liveTimerSync.publishStopwatch(nextState);
   },
   setFreeSessionTag: async (tagId) => {
     if (!(await getTagById(tagId))) {
@@ -202,6 +210,16 @@ export const useStopwatchStore = create<StopwatchStoreState>((set, get) => ({
     };
     await saveStopwatchState(nextState);
     set({ ...nextState });
+    liveTimerSync.publishStopwatch(nextState);
+  },
+  applyRemoteState: async (remoteState) => {
+    const nextState: StopwatchStateRecord = {
+      ...get(),
+      ...remoteState,
+      id: 'default',
+    };
+    set({ ...nextState });
+    await saveStopwatchState(nextState);
   },
   handleDeletedTask: async (taskId) => {
     const current = get();
