@@ -1,0 +1,33 @@
+# App start, timer and tasks. Copy this file as a starting point for own flows.
+appId: com.constantin.pomodoro
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Sync einrichten"
+    timeout: 60000
+- takeScreenshot: 01-onboarding
+- tapOn: "Später"
+- tapOn: "Timer"
+- extendedWaitUntil:
+    visible: "Restzeit 25:00"
+    timeout: 15000
+- takeScreenshot: 02-timer
+- tapOn: ".*, Start"  # the icon is part of the label
+- extendedWaitUntil:
+    visible: ".*, Pause"
+    timeout: 10000
+- takeScreenshot: 03-timer-running
+- tapOn: ".*, Pause"
+- assertVisible: ".*, Weiter"
+- tapOn: "Session beenden"
+- tapOn: "Aufgaben"
+- tapOn:
+    text: "Aufgabe hinzufügen"
+    index: 1
+- inputText: "Simulator-Test"
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: "Simulator-Test.*"
+    timeout: 10000
+- takeScreenshot: 04-tasks

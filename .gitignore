@@ -16,3 +16,7 @@ yarn-error.*
 
 expo-env.d.ts
 # @end expo-cli
+# iPhone simulator runs (scripts/ios-sim.sh)
+.ios-sim/
+.ios-sim-build/
+ios-sim-out/
